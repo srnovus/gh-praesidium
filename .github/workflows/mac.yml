@@ -1,9 +1,8 @@
-# Aparte de las pruebas de Linux: GitHub a veces no tiene Macs libres y eso marcaba error sin serlo.
+# Solo manual (Actions > Pruebas en Mac > Run workflow): GitHub a veces no tiene Macs libres
+# y cancelar la espera marcaba error en el último cambio sin serlo.
 name: Pruebas en Mac
 
 on:
-  schedule:
-    - cron: "17 9 * * 1" # cada lunes
   workflow_dispatch:
 
 permissions:

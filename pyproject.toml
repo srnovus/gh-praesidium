@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "praesidium-cli"
-version = "0.4.0"
+version = "0.4.1"
 description = "Seguridad para software hecho con IA, gastando pocos tokens"
 readme = "README.md"
 requires-python = ">=3.9"

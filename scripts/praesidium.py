@@ -11,7 +11,7 @@ import urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 DONAR = "https://app.recurrente.com/s/srnovus/pagar"  # Solo sale en reporte.md, nunca en lo que lee la IA.
 AQUI = Path(__file__).resolve().parent
 PROPIO = AQUI.parent
@@ -522,7 +522,7 @@ def carpeta(raiz, crear=True):
         sys.exit("La carpeta .praesidium tiene enlaces simbólicos. No escribo ahí por seguridad.")
     if crear:
         c.mkdir(exist_ok=True)
-        (c / ".gitignore").write_text("*\n!.gitignore\n!ignorar.json\n", encoding="utf-8")
+        (c / ".gitignore").write_text("*\n!ignorar.json\n", encoding="utf-8")
     return c
 
 

@@ -328,6 +328,8 @@ class Pruebas(unittest.TestCase):
             self.assertEqual(s.returncode, 1)
             self.assertIn("COMMIT DETENIDO", s.stdout + s.stderr)
             self.assertNotIn(AWS, s.stdout + s.stderr)
+            otros = subprocess.run(["git", "status", "--porcelain"], cwd=r, capture_output=True, text=True).stdout
+            self.assertNotIn(".praesidium", otros)
             subprocess.run(["git", "add", "suelto.js"], cwd=r, check=True)
             self.assertEqual(self._commit(r).returncode, 0)
             # commit -a usa otro indice

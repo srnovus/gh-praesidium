@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Bryan Javier Ramos Caceres
+# Reglas propias de Praesidium. No copian las del registro de Semgrep, que tienen otra licencia.
+rules:
+  - id: js-dato-a-sql
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Un dato de la petición llega a una consulta SQL
+    metadata: {gravedad: critica, categoria: inyeccion, arreglo: "Usa parámetros en vez de unir texto"}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+          - metavariable-regex: {metavariable: $REQ, regex: "^(req|request)$"}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($SQL, ...)
+              - pattern: $DB.execute($SQL, ...)
+              - pattern: $DB.raw($SQL, ...)
+          - focus-metavariable: $SQL
+  - id: js-dato-a-comando
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Un dato de la petición llega a un comando del sistema
+    metadata: {gravedad: critica, categoria: inyeccion, arreglo: "Usa execFile con lista de argumentos y una lista permitida"}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+          - metavariable-regex: {metavariable: $REQ, regex: "^(req|request)$"}
+    pattern-sinks:
+      - pattern-either:
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+  - id: py-dato-a-sql
+    languages: [python]
+    severity: ERROR
+    message: Un dato de la petición llega a una consulta SQL
+    metadata: {gravedad: critica, categoria: inyeccion, arreglo: "Pasa los valores como parámetros"}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.json
+          - pattern: request.values
+          - pattern: request.GET
+          - pattern: request.POST
+    pattern-sinks:
+      - patterns:
+          - pattern: $C.execute($SQL, ...)
+          - focus-metavariable: $SQL
+  - id: py-dato-a-comando
+    languages: [python]
+    severity: ERROR
+    message: Un dato de la petición llega a un comando del sistema
+    metadata: {gravedad: critica, categoria: inyeccion, arreglo: "Usa subprocess con lista y sin shell"}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.args
+          - pattern: request.form
+          - pattern: request.json
+          - pattern: request.GET
+          - pattern: request.POST
+    pattern-sinks:
+      - pattern-either:
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: subprocess.$F(..., shell=True, ...)
+  - id: php-dato-a-sql
+    languages: [php]
+    severity: ERROR
+    message: Un dato del usuario llega a una consulta SQL
+    metadata: {gravedad: critica, categoria: inyeccion, arreglo: "Usa prepare con parámetros"}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: intval(...)
+      - pattern: (int)$X
+    pattern-sinks:
+      - pattern-either:
+          - patterns:
+              - pattern: $DB->query($SQL, ...)
+              - focus-metavariable: $SQL
+          - patterns:
+              - pattern: $DB->prepare($SQL, ...)
+              - focus-metavariable: $SQL
+          - patterns:
+              - pattern: mysqli_query($CON, $SQL, ...)
+              - focus-metavariable: $SQL

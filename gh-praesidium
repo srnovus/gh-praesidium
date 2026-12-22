@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Bryan Javier Ramos Caceres
+# Extension de GitHub CLI: gh praesidium ...
+set -e
+aqui="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+export PRAESIDIUM_NOMBRE="gh praesidium"
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+    exec "$py" "$aqui/scripts/praesidium.py" "$@"
+  fi
+done
+echo "Praesidium necesita Python 3.9 o mas nuevo" >&2
+exit 1

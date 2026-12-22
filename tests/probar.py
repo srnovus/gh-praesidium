@@ -308,6 +308,73 @@ class Pruebas(unittest.TestCase):
             self.assertNotIn(".npmrc", vio)
             self.assertIn("https://registry.npmjs.org", vio)
 
+    def _commit(self, r, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "x", *args],
+                              cwd=r, capture_output=True, text=True)
+
+    def test_automatico(self):
+        with crear(LIMPIO) as r:
+            self.assertEqual(correr(r, "automatico").returncode, 0)
+            Path(r, "bien.py").write_text("x = 1\n")
+            subprocess.run(["git", "add", "bien.py"], cwd=r, check=True)
+            Path(r, "suelto.js").write_text(f'k = "{AWS}"\n')  # sin agregar: no debe estorbar
+            s = self._commit(r)
+            self.assertEqual(s.returncode, 0, s.stderr)
+            self.assertIn("nada que marcar en 1 archivos", s.stdout + s.stderr)
+            # lo preparado trae la llave aunque la carpeta ya no
+            subprocess.run(["git", "add", "suelto.js"], cwd=r, check=True)
+            Path(r, "suelto.js").write_text("k = 1\n")
+            s = self._commit(r)
+            self.assertEqual(s.returncode, 1)
+            self.assertIn("COMMIT DETENIDO", s.stdout + s.stderr)
+            self.assertNotIn(AWS, s.stdout + s.stderr)
+            subprocess.run(["git", "add", "suelto.js"], cwd=r, check=True)
+            self.assertEqual(self._commit(r).returncode, 0)
+            # commit -a usa otro indice
+            Path(r, "suelto.js").write_text(f'k = "{AWS}"\n')
+            self.assertEqual(self._commit(r, "-a").returncode, 1)
+            # algo alto avisa, pero pasa
+            Path(r, "suelto.js").write_text("eval(x)\n")
+            s = self._commit(r, "-a")
+            self.assertEqual(s.returncode, 0)
+            self.assertIn("revisa lo de arriba", s.stdout + s.stderr)
+            self.assertEqual(correr(r, "automatico", "--quitar").returncode, 0)
+            self.assertFalse(Path(r, ".git/hooks/pre-commit").exists())
+
+    def test_automatico_primer_commit_y_env(self):
+        with tempfile.TemporaryDirectory() as r:
+            subprocess.run(["git", "init", "-q"], cwd=r, check=True)
+            correr(r, "automatico")
+            Path(r, ".env").write_text("A=1\n")
+            subprocess.run(["git", "add", "-f", ".env"], cwd=r, check=True)
+            self.assertEqual(self._commit(r).returncode, 1)
+
+    def test_automatico_respeta_hooks(self):
+        with crear(LIMPIO) as r:
+            g = Path(r, ".git/hooks/pre-commit"); g.parent.mkdir(exist_ok=True); g.write_text("#!/bin/sh\necho mio\n")
+            self.assertEqual(correr(r, "automatico").returncode, 1)
+            correr(r, "automatico", "--quitar")
+            self.assertIn("mio", g.read_text())
+            g.unlink()
+            subprocess.run(["git", "config", "core.hooksPath", ".husky"], cwd=r, check=True)
+            self.assertIn("Husky", correr(r, "automatico").stdout)
+            self.assertFalse(g.exists())
+
+    def test_automatico_avisa_si_falla(self):
+        with crear(LIMPIO) as r:
+            correr(r, "automatico")
+            g = Path(r, ".git/hooks/pre-commit")
+            g.write_text(g.read_text().replace("praesidium.py", "no-existe.py"))
+            Path(r, "a.py").write_text("x = 1\n")
+            s = subprocess.run(["git", "add", "a.py"], cwd=r)
+            s = self._commit(r)
+            self.assertEqual(s.returncode, 0)
+            self.assertIn("NO se revisó", s.stdout + s.stderr)
+
+    def test_sin_comando(self):
+        with crear(LIMPIO) as r:
+            self.assertIn("PRAESIDIUM", correr(r).stdout)
+
     def test_sarif(self):
         d = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "gosec", "rules": [
             {"id": "G1", "properties": {"security-severity": "9.1"}}]}}, "results": [

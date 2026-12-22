@@ -6,12 +6,12 @@
 Solo usa la biblioteca estandar de Python 3.9+. Imprime un resumen corto;
 el detalle queda en .praesidium/ dentro del proyecto.
 """
-import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, base64, datetime, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile
 import urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 DONAR = "https://app.recurrente.com/s/srnovus/pagar"  # Solo sale en reporte.md, nunca en lo que lee la IA.
 AQUI = Path(__file__).resolve().parent
 PROPIO = AQUI.parent
@@ -787,6 +787,100 @@ def cmd_escanear(raiz, a):
     return 0
 
 
+MARCA = "praesidium-automatico"
+DETENER = 10  # distinto de 1, para no confundir un hallazgo con un error del programa
+
+
+def cmd_commit(raiz, _):
+    """La corre Git antes de cada commit. Solo reglas propias, para tardar poco."""
+    nombres = git(raiz, "diff", "--cached", "--no-ext-diff", "--name-only", "--diff-filter=ACMR", "--relative", "-z")
+    if nombres is None:
+        raise RuntimeError("Git no respondió")
+    nombres = [n for n in nombres.split("\0") if n and not set(n.split("/")) & OMITIR]
+    hs, avisos, reglas, leidos = [], [], cargar_reglas(), []
+    # Se revisa lo que va a entrar al commit, que puede ser distinto a lo que hay en la carpeta.
+    with tempfile.TemporaryDirectory(prefix="pz-") as tmp:
+        base = Path(tmp).resolve()
+        for n in nombres:
+            r = subprocess.run(["git", "cat-file", "blob", ":./" + n], cwd=raiz, capture_output=True, timeout=60)
+            if r.returncode:
+                continue  # submodulos
+            p = base / n
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(r.stdout)
+            leidos.append(n)
+            hs += revisar_archivo(p, n, reglas, avisos)
+    todos = [(p, p.relative_to(raiz).as_posix()) for p in listar(raiz)]
+    hs += [h for h in revisar_proyecto(raiz, todos) if h["archivo"] in leidos]
+    ign = ignorados(raiz)
+    hs = [h for h in sin_repetir(bajar_pruebas(hs)) if h["id"] not in ign]
+    graves = [h for h in hs if h["gravedad"] == "critica"]
+    if not hs:
+        print(f"Praesidium: nada que marcar en {len(leidos)} archivos (revisión rápida)")
+        return 0
+    escribir(raiz, {"version": VERSION, "fecha": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "alcance": "commit",
+                    "archivos": len(leidos), "hallazgos": hs, "revisado": [f"reglas propias ({len(reglas)})"],
+                    "pendiente": ["las demás herramientas: corre escanear", *avisos[:5]]})
+    for h in hs[:5]:
+        print(linea_corta(h))
+    if len(hs) > 5:
+        print(f"... {len(hs) - 5} más en .praesidium/reporte.md")
+    if graves:
+        print("COMMIT DETENIDO: corrige lo crítico y vuelve a intentar. Si es falsa alarma: "
+              f"{NOMBRE} ignorar ID --motivo \"...\"")
+        return DETENER
+    print("Praesidium: el commit sigue, pero revisa lo de arriba")
+    return 0
+
+
+def cmd_automatico(raiz, a):
+    def leer(*args):
+        r = subprocess.run(["git", *args], cwd=raiz, capture_output=True, text=True, timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    comun = leer("rev-parse", "--git-common-dir")
+    if not comun:
+        sys.exit("Esta carpeta no usa Git. Corre git init primero")
+    gancho = (raiz / comun).resolve() / "hooks" / "pre-commit"
+    propio = gancho.is_file() and MARCA in gancho.read_text(encoding="utf-8", errors="replace")
+    if a.quitar:
+        if not propio:
+            print("No estaba activado")
+            return 0
+        gancho.unlink()
+        print("Listo: ya no se ejecuta en cada commit")
+        return 0
+    orden = f"{NOMBRE} commit" if NOMBRE in ("gh praesidium", "praesidium") else \
+        f"{shlex.quote(Path(sys.executable).as_posix())} {shlex.quote((AQUI / 'praesidium.py').as_posix())} commit"
+    if leer("config", "core.hooksPath"):
+        print(f"El proyecto usa otro gestor de hooks, como Husky, y no lo toco. Agrega ahí esta línea:\n{orden}")
+        return 1
+    if gancho.exists() and not propio or gancho.is_symlink():
+        print(f"Ya hay un hook pre-commit tuyo y no lo toco. Agrégale esta línea:\n{orden}")
+        return 1
+    py, guion = shlex.quote(Path(sys.executable).as_posix()), shlex.quote((AQUI / "praesidium.py").as_posix())
+    gancho.parent.mkdir(parents=True, exist_ok=True)
+    gancho.write_text(f"""#!/bin/sh
+# {MARCA}: revisa cada commit. Para quitarlo: {NOMBRE} automatico --quitar
+export PRAESIDIUM_NOMBRE={shlex.quote(NOMBRE)}
+if [ -x {py} ] && [ -f {guion} ]; then
+  {py} {guion} commit
+elif command -v praesidium >/dev/null 2>&1; then
+  praesidium commit
+else
+  echo "Praesidium: no lo encuentro, este commit NO se revisó" >&2
+  exit 0
+fi
+codigo=$?
+[ $codigo -eq {DETENER} ] && exit 1
+[ $codigo -ne 0 ] && echo "Praesidium: falló, este commit NO se revisó" >&2
+exit 0
+""", encoding="utf-8", newline="\n")
+    gancho.chmod(0o755)
+    print("Listo: Praesidium se ejecuta solo en cada commit y detiene los que traigan algo crítico.")
+    print(f"Para quitarlo: {NOMBRE} automatico --quitar")
+    return 0
+
+
 def ultimo(raiz):
     try:
         return json.loads((carpeta(raiz, False) / "reporte.json").read_text(encoding="utf-8"))
@@ -891,7 +985,7 @@ def main():
     ap = argparse.ArgumentParser(prog=NOMBRE, description="Revisa la seguridad de un proyecto")
     ap.add_argument("--proyecto", default=".", help="carpeta del proyecto (por defecto, la actual)")
     ap.add_argument("--version", action="version", version=VERSION)
-    s = ap.add_subparsers(dest="cmd", required=True)
+    s = ap.add_subparsers(dest="cmd", metavar="comando")
     s.add_parser("detectar", help="lenguajes y guías que tocan")
     e = s.add_parser("escanear", help="revisa los cambios, o todo si no hay cambios")
     e.add_argument("--todo", action="store_true", help="todo el proyecto y el historial de Git")
@@ -910,7 +1004,12 @@ def main():
     s.add_parser("sbom", help="inventario de componentes (Trivy)")
     n = s.add_parser("instalar", help="agrega el skill a tus IA (Claude Code, Antigravity)")
     n.add_argument("--global", dest="todos", action="store_true", help="para todos tus proyectos")
+    s.add_parser("commit", help="revisión rápida de lo que va a entrar al commit")
+    u = s.add_parser("automatico", help="se ejecuta solo en cada git commit")
+    u.add_argument("--quitar", action="store_true", help="lo desactiva")
     a = ap.parse_args()
+    if not a.cmd:  # sin comando: escanear
+        a = ap.parse_args([*sys.argv[1:], "escanear"])
     raiz = Path(a.proyecto).resolve()
     if not raiz.is_dir():
         sys.exit("No existe esa carpeta")

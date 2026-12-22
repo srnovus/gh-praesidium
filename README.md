@@ -88,6 +88,8 @@ Funciona solo, con 48 reglas propias por texto y 5 de flujo de datos. Si tienes 
 ## Comandos
 
 ```bash
+gh praesidium                         # igual que escanear
+gh praesidium automatico              # se ejecuta solo en cada commit
 gh praesidium escanear                # lo que cambió
 gh praesidium escanear --base main    # tu rama contra main
 gh praesidium escanear --todo         # todo el proyecto
@@ -100,13 +102,27 @@ gh praesidium herramientas            # escáneres instalados
 
 No gasta tokens si lo corres tú. Con `--fallar alta` termina con error si hay algo alto o crítico.
 
+## Que se ejecute solo
+
+```bash
+gh praesidium automatico
+```
+
+Actívalo una vez en cada proyecto. Desde ahí, Git corre una revisión rápida antes de cada `commit`, sin importar si lo haces tú o tu IA, y sin gastar tokens.
+
+- Si hay algo **crítico**, como una llave en el código, detiene el commit.
+- Si es menos grave, avisa y lo deja pasar.
+- Usa solo las reglas propias, para no hacerte esperar. Corre `gh praesidium escanear --todo` antes de publicar.
+- Si ya tienes un hook o usas Husky, no lo toca: te dice qué línea agregar.
+- Para una emergencia, `git commit --no-verify` lo salta. Para quitarlo, `gh praesidium automatico --quitar`.
+
 ## Privacidad
 
 Sin `--red` no consulta nada en línea. Con `--red` envía nombres y versiones de dependencias, no tu código. Los secretos salen tapados. Los resultados quedan en `.praesidium/`, que Git ignora.
 
 ## Límites
 
-- Es la versión 0.3. Reduce riesgos, pero no reemplaza una auditoría ni garantiza que un software sea seguro.
+- Es la versión 0.4. Reduce riesgos, pero no reemplaza una auditoría ni garantiza que un software sea seguro.
 - JavaScript, Python y PHP tienen más cobertura. En los demás hay reglas básicas y guía.
 - Las reglas por texto pueden dar falsas alarmas o no ver fallas repartidas en varios archivos.
 - En `.praesidium/ignorar.json` y en la configuración de otros escáneres se pueden ocultar hallazgos. El resumen lo avisa.

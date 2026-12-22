@@ -52,6 +52,8 @@ Responde en el idioma del usuario y sin tecnicismos innecesarios. `P` es `python
 
 ## Comandos
 
-`detectar` · `escanear [--todo] [--base main] [--red] [--sarif ARCHIVO] [--fallar alta]` · `ver ID` · `verificar ID` · `ignorar ID --motivo "..."` · `herramientas` · `sbom`
+`detectar` · `escanear [--todo] [--base main] [--red] [--sarif ARCHIVO] [--fallar alta]` · `ver ID` · `verificar ID` · `ignorar ID --motivo "..."` · `herramientas` · `sbom` · `automatico [--quitar]`
+
+`automatico` revisa cada `git commit` sin gastar tokens: ofrécelo una vez y actívalo solo si el usuario acepta. Si detiene un commit, corrige la causa. Nunca uses `--no-verify` ni `ignorar` para saltarlo sin permiso.
 
 Si falta un escáner, sigue con lo que haya. Para instalarlo: `references/herramientas.md`. Si no hay Python, trabaja con las reglas y las guías, y di que no hubo escaneo.

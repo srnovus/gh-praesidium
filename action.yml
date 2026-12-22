@@ -1,0 +1,48 @@
+name: Praesidium
+description: Validación de seguridad sin IA. Corre las herramientas que necesita tu proyecto y dice si pasa.
+author: Bryan Javier Ramos Caceres
+branding:
+  icon: shield
+  color: blue
+inputs:
+  proyecto:
+    description: Carpeta a revisar
+    default: "."
+  exigir:
+    description: Gravedad que no deja pasar (critica, alta, media o baja)
+    default: alta
+  estricto:
+    description: Con "true" también falla si algo quedó sin revisar
+    default: "false"
+  internet:
+    description: Con "false" no consulta internet para revisar dependencias
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Instalar herramientas
+      shell: bash
+      env:
+        PRAESIDIUM_NOMBRE: gh praesidium
+        PROYECTO: ${{ inputs.proyecto }}
+        ACCION: ${{ github.action_path }}
+      run: python3 "$ACCION/scripts/praesidium.py" --proyecto "$PROYECTO" preparar --si || echo "::warning::Algunas herramientas no se instalaron. El resultado dirá qué faltó."
+    - name: Validar
+      shell: bash
+      env:
+        PRAESIDIUM_NOMBRE: gh praesidium
+        PROYECTO: ${{ inputs.proyecto }}
+        EXIGIR: ${{ inputs.exigir }}
+        ESTRICTO: ${{ inputs.estricto }}
+        INTERNET: ${{ inputs.internet }}
+        ACCION: ${{ github.action_path }}
+      run: |
+        extra=()
+        if [ "$INTERNET" = "false" ]; then extra+=(--sin-red); fi
+        codigo=0
+        python3 "$ACCION/scripts/praesidium.py" --proyecto "$PROYECTO" validar --exigir "$EXIGIR" "${extra[@]}" || codigo=$?
+        if [ "$codigo" -eq 2 ] && [ "$ESTRICTO" != "true" ]; then
+          echo "::warning::Praesidium: resultado INCOMPLETO. No apareció nada grave, pero faltó revisar algo."
+          exit 0
+        fi
+        exit "$codigo"

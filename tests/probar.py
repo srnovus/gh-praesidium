@@ -139,8 +139,11 @@ def crear(archivos, con_git=True):
     return t
 
 
+CASA = tempfile.TemporaryDirectory()  # para no usar programas instalados en tu usuario
+
+
 def correr(raiz, *args, path=None):
-    env = dict(os.environ, PATH=path if path is not None else os.path.dirname(subprocess.getoutput("which git")))
+    env = dict({k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}, HOME=CASA.name, PATH=path if path is not None else os.path.dirname(subprocess.getoutput("which git")))
     return subprocess.run([sys.executable, str(SCRIPT), "--proyecto", raiz, *args], capture_output=True, text=True, env=env)
 
 
@@ -372,6 +375,62 @@ class Pruebas(unittest.TestCase):
             s = self._commit(r)
             self.assertEqual(s.returncode, 0)
             self.assertIn("NO se revisó", s.stdout + s.stderr)
+
+    def test_validar(self):
+        with crear(LIMPIO) as r:
+            s = correr(r, "validar", "--sin-red")  # sin herramientas: nunca puede decir PASA
+            self.assertEqual(s.returncode, 2, s.stdout)
+            self.assertIn("INCOMPLETO", s.stdout)
+        with crear(MALO) as r:
+            s = correr(r, "validar", "--sin-red")
+            self.assertEqual(s.returncode, 1)
+            self.assertIn("NO PASA", s.stdout)
+        with crear({"a.py": "x = 1\n"}) as r, tempfile.TemporaryDirectory() as b:
+            for n, sale in (("gitleaks", 'for a; do [ "$p" = --report-path ] && echo "[]" > "$a"; p="$a"; done'),
+                            ("opengrep", 'echo \'{"results":[]}\''), ("bandit", 'echo \'{"results":[],"errors":[]}\'')):
+                Path(b, n).write_text(f"#!/bin/sh\n{sale}\n"); Path(b, n).chmod(0o755)
+            ruta = b + ":/usr/bin:/bin"
+            s = correr(r, "validar", "--sin-red", path=ruta)
+            self.assertEqual(s.returncode, 0, s.stdout)
+            self.assertIn("RESULTADO: PASA", s.stdout)
+            Path(b, "bandit").write_text("#!/bin/sh\nexit 9\n")
+            self.assertEqual(correr(r, "validar", "--sin-red", path=ruta).returncode, 2)
+
+    def test_actions(self):
+        with crear({**LIMPIO, "skills/praesidium/SKILL.md": "copia vieja\n"}) as r:
+            s = correr(r, "actions")
+            if "No pude saber" in s.stderr:
+                self.skipTest("sin internet")
+            self.assertEqual(s.returncode, 0, s.stderr)
+            f = Path(r, ".github/workflows/praesidium.yml")
+            t = f.read_text(encoding="utf-8")
+            self.assertRegex(t, r"srnovus/gh-praesidium@[0-9a-f]{40}")
+            self.assertIn("contents: read", t)
+            if shutil.which("zizmor"):  # nuestro propio workflow debe pasar nuestra revision
+                self.solo(r, "zizmor")
+                self.assertEqual([h for h in reglas(r)[1]["hallazgos"] if h["categoria"] == "ci"], [])
+            self.assertIn("copia distinta de Praesidium", correr(r, "escanear", "--todo").stdout)
+            f.write_text("name: mio\n")
+            self.assertNotEqual(correr(r, "actions").returncode, 0)
+            self.assertEqual(f.read_text(), "name: mio\n")
+
+    def test_anotaciones(self):
+        import contextlib, io
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b):
+            P.anotar([{"archivo": "a,b:c.js", "linea": 0, "id": "P1", "titulo": "x\n::set-env::y"}])
+        self.assertEqual(b.getvalue(), "::error file=a%2Cb%3Ac.js,line=1,title=Praesidium P1::x%0A::set-env::y\n")
+
+    def test_preparar_no_instala_sin_permiso(self):
+        with crear(LIMPIO) as r, tempfile.TemporaryDirectory() as b:
+            Path(b, "pipx").write_text(f"#!/bin/sh\necho \"$@\" >> {b}/vio\n"); Path(b, "pipx").chmod(0o755)
+            ruta = b + ":/usr/bin:/bin"
+            s = subprocess.run([sys.executable, str(SCRIPT), "--proyecto", r, "preparar"], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, env=dict(os.environ, HOME=CASA.name, PATH=ruta))
+            self.assertEqual(s.returncode, 1)
+            self.assertFalse(Path(b, "vio").exists())
+            correr(r, "preparar", "--si", path=ruta)
+            self.assertIn("bandit==", Path(b, "vio").read_text())
 
     def test_sin_comando(self):
         with crear(LIMPIO) as r:

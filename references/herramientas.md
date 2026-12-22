@@ -2,6 +2,8 @@
 
 Praesidium funciona sin ellos. Cada uno agrega cobertura. **Pide permiso antes de instalar.** No los instales todos: corre `herramientas` y elige según el proyecto.
 
+Lo más fácil: `preparar` elige según el proyecto, muestra la lista y las instala con pipx en versiones probadas.
+
 ## Qué instalar
 
 - **Siempre:** Gitleaks (o Betterleaks), OSV-Scanner y Opengrep
@@ -18,7 +20,7 @@ Praesidium funciona sin ellos. Cada uno agrega cobertura. **Pide permiso antes d
 | Opengrep | github.com/opengrep/opengrep | LGPL-2.1 |
 | OSV-Scanner | github.com/google/osv-scanner | Apache-2.0 |
 | Trivy | github.com/aquasecurity/trivy | Apache-2.0 |
-| Betterleaks | `pipx install betterleaks` | MIT |
+| Betterleaks | `pipx install betterleaks-cli` | MIT |
 | detect-secrets | `pipx install detect-secrets` | Apache-2.0 |
 | Bandit | `pipx install bandit` | Apache-2.0 |
 | Ruff | `pipx install ruff` | MIT |
@@ -47,7 +49,7 @@ Son programas aparte: Praesidium los llama, no los incluye.
 
 ## Internet
 
-Sin `--red` no se usan OSV-Scanner, Trivy, pip-audit, npm audit, SkillSpector ni la revisión de paquetes inventados. Esos envían nombres y versiones de dependencias.
+`validar` usa internet, salvo con `--sin-red`. En `escanear`, sin `--red` no se usan OSV-Scanner, Trivy, pip-audit, npm audit, SkillSpector ni la revisión de paquetes inventados. Esos envían nombres y versiones de dependencias.
 
 ## Otra herramienta
 

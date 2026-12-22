@@ -11,7 +11,7 @@ import urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 DONAR = "https://app.recurrente.com/s/srnovus/pagar"  # Solo sale en reporte.md, nunca en lo que lee la IA.
 AQUI = Path(__file__).resolve().parent
 PROPIO = AQUI.parent
@@ -73,7 +73,8 @@ def git(raiz, *args):
 
 
 def herramienta(nombre, raiz):
-    ruta = shutil.which(nombre)
+    # pipx deja los programas en ~/.local/bin, que a veces no esta en el PATH
+    ruta = shutil.which(nombre) or shutil.which(nombre, path=str(Path.home() / ".local" / "bin"))
     if not ruta:
         return None
     real = Path(ruta).resolve()
@@ -82,11 +83,13 @@ def herramienta(nombre, raiz):
     return str(real) if os.name != "nt" else ruta
 
 
-def es_propio(ruta):
-    """Se salta copias identicas de este skill instaladas en el proyecto."""
+def es_propio(ruta, exacto=False):
+    """Copias de este skill instaladas en el proyecto. Las que no son identicas no se revisan, pero siempre se avisa."""
     partes = ruta.parts
     if "praesidium" not in partes:
         return False
+    if not exacto and "/skills/praesidium/" in ruta.as_posix():
+        return True
     i = len(partes) - 1 - partes[::-1].index("praesidium")
     original = PROPIO.joinpath(*partes[i + 1:])
     try:
@@ -188,8 +191,6 @@ def revisar_archivo(p, rel, reglas, avisos):
         return []
     if es_propio(p):
         return []
-    if rel.endswith("skills/praesidium/scripts/praesidium.py") and p.resolve() != AQUI / "praesidium.py":
-        avisos.append("hay otra versión de Praesidium instalada en el proyecto: corre instalar para actualizarla")
     doc = ext in {"md", "txt", "mdc"}
     plantilla = bool(re.search(r"example|sample|template|dist|ejemplo", p.name.lower())) and ext == "env"
     activas = [r for r in reglas
@@ -669,19 +670,26 @@ def cmd_detectar(raiz, _):
     print("guias utiles (abre solo la que toque):", ", ".join(guias))
 
 
-def cmd_escanear(raiz, a):
+def analizar(raiz, a):
+    """Corre todo lo que aplica y devuelve los datos del reporte."""
     todos = [(p, p.relative_to(raiz).as_posix()) for p in listar(raiz)]
     alcance, elegidos = "todo el proyecto", todos
     if not a.todo:
         c = cambiados(raiz, a.base)
-        if c:
-            alcance, elegidos = "solo cambios", [x for x in todos if x[1] in c]
+        tocados = [x for x in todos if x[1] in (c or ())]
+        if tocados:
+            alcance, elegidos = "solo cambios", tocados
     completo = alcance == "todo el proyecto"
     revisado, pendiente, avisos, hs = [], [], [], []
     reglas = cargar_reglas()
     for p, rel in elegidos:
         hs += revisar_archivo(p, rel, reglas, avisos)
     hs += revisar_proyecto(raiz, todos)
+    copias = {rel.split("skills/praesidium/")[0] for p, rel in todos
+              if "skills/praesidium/" in rel and p.suffix != ".pyc" and not es_propio(p, True)}
+    if copias:
+        avisos.append("sin revisar una copia distinta de Praesidium en " + ", ".join(sorted(limpio(c, 60) for c in copias))
+                      + f": actualízala con {NOMBRE} instalar")
     revisado.append(f"reglas propias ({len(reglas)}) sobre {len(elegidos)} archivos")
 
     movil = any(p.name in {"AndroidManifest.xml", "Info.plist", "Podfile"} for p, _ in todos)
@@ -689,7 +697,7 @@ def cmd_escanear(raiz, a):
     presentes = {n: herramienta(n, raiz) for n in ESCANERES}
     if not presentes["opengrep"]:
         presentes["opengrep"] = herramienta("semgrep", raiz)
-    faltan, sin_red, listos, trabajos = [], [], set(), []
+    faltan, sin_red, listos, trabajos, fallaron = [], [], set(), [], []
     for nombre, (_, clase, red, tras) in ESCANERES.items():
         if clase == "todo" and not completo or clase == "movil" and not movil:
             continue
@@ -724,6 +732,7 @@ def cmd_escanear(raiz, a):
             avisos += av
             if error:
                 pendiente.append(f"{nombre} falló, {error}")
+                fallaron.append(f"{nombre}: {error}")
                 continue
             hs += nuevos
             listos.add(nombre)
@@ -751,7 +760,7 @@ def cmd_escanear(raiz, a):
         pendiente.append("cobertura básica en: " + ", ".join(otros))
     if not completo:
         pendiente.append("archivos sin cambios e historial de Git (--todo)")
-    pendiente.append("permisos, login y lógica del negocio: eso lo revisa la IA con references/revision-guiada.md")
+    pendiente.append("permisos, login y lógica del negocio: ninguna herramienta lo ve, sigue references/revision-guiada.md")
     pendiente += avisos[:10] + ([f"y {len(avisos) - 10} avisos más"] if len(avisos) > 10 else [])
 
     unicos = sin_repetir(bajar_pruebas(hs))
@@ -763,27 +772,241 @@ def cmd_escanear(raiz, a):
     if len(unicos) != len(visibles):
         pendiente.append(f"{len(unicos) - len(visibles)} hallazgos ignorados en .praesidium/ignorar.json")
     datos = {"version": VERSION, "fecha": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "alcance": alcance,
-             "archivos": len(elegidos), "hallazgos": visibles, "revisado": revisado, "pendiente": pendiente}
+             "archivos": len(elegidos), "hallazgos": visibles, "revisado": revisado, "pendiente": pendiente, "fallaron": fallaron,
+             "avisos": avisos}
     escribir(raiz, datos)
+    return datos
 
+
+def imprimir_grupos(visibles, tope):
+    grupos = {}
+    for h in visibles:
+        grupos.setdefault((h["regla"] if not h["regla"].startswith("dep:") else h["id"], h["gravedad"]), []).append(h)
+    lista = list(grupos.values())
+    for g in lista[:tope]:
+        print(linea_corta(g[0]) + (f" (+{len(g) - 1} iguales)" if len(g) > 1 else ""))
+    if len(lista) > tope:
+        print(f"... {len(lista) - tope} tipos más en .praesidium/reporte.md")
+
+
+def contar(visibles):
+    return " ".join(f"{sum(h['gravedad'] == g for h in visibles)} {g}" for g in GRAVEDAD)
+
+
+def cmd_escanear(raiz, a):
+    datos = analizar(raiz, a)
+    visibles = datos["hallazgos"]
     if a.json:
         print(json.dumps(datos, ensure_ascii=False))
     else:
-        cuenta = " ".join(f"{sum(h['gravedad'] == g for h in visibles)} {g}" for g in GRAVEDAD)
-        print(f"PRAESIDIUM {alcance}, {len(elegidos)} archivos | {cuenta}")
-        grupos = {}
-        for h in visibles:
-            grupos.setdefault((h["regla"] if not h["regla"].startswith("dep:") else h["id"], h["gravedad"]), []).append(h)
-        lista = list(grupos.values())
-        for g in lista[:a.max]:
-            print(linea_corta(g[0]) + (f" (+{len(g) - 1} iguales)" if len(g) > 1 else ""))
-        if len(lista) > a.max:
-            print(f"... {len(lista) - a.max} tipos más en .praesidium/reporte.md")
-        print("SIN REVISAR: " + "; ".join(pendiente))
+        print(f"PRAESIDIUM {datos['alcance']}, {datos['archivos']} archivos | {contar(visibles)}")
+        imprimir_grupos(visibles, a.max)
+        print("SIN REVISAR: " + "; ".join(datos["pendiente"]))
         if visibles:
             print(f"Detalle: {NOMBRE} ver ID")
     if a.fallar:
         return int(any(GRAVEDAD[h["gravedad"]] <= GRAVEDAD[a.fallar] for h in visibles))
+    return 0
+
+
+# Que necesita cada proyecto: (tipo de archivo, que revisa, sirve cualquiera de estas, como se instala, usa internet)
+# Las versiones son las que se probaron con Praesidium.
+NECESARIAS = [
+    ("todo", "llaves y contraseñas", ("gitleaks", "betterleaks"), "betterleaks-cli==2.0.3", False),
+    ("conguia", "flujo de datos", ("opengrep", "semgrep"), "semgrep==1.190.0", False),
+    ("python", "Python", ("bandit", "ruff"), "bandit==1.9.4", False),
+    ("javascript", "Node.js", ("njsscan",), "njsscan==1.0.2", False),
+    ("movil", "apps móviles", ("mobsfscan",), "mobsfscan==1.2.0", False),
+    ("c", "C y C++", ("flawfinder",), "flawfinder==2.0.20", False),
+    ("sh", "Bash", ("shellcheck",), "shellcheck-py==0.12.0.1", False),
+    ("dockerfile", "Dockerfile", ("hadolint",), "hadolint-bin==2.15.1", False),
+    ("infra", "Docker y nube", ("checkov", "trivy"), "checkov==3.4.15", False),
+    ("workflow", "GitHub Actions", ("zizmor",), "zizmor==1.33.1", False),
+    ("modelo", "modelos de IA", ("picklescan",), "picklescan==1.0.5", False),
+    ("bloqueo-js", "origen de paquetes", ("lockfile-lint",), "npm:lockfile-lint@5.1.1", False),
+    ("skill", "skills ajenos", ("skillspector",), "skillspector==2.14.0", True),
+    ("requisitos", "dependencias de Python", ("osv-scanner", "pip-audit"), "pip-audit==2.10.1", True),
+    ("bloqueo-npm", "dependencias de Node.js", ("osv-scanner", "npm"), "viene con Node.js", True),
+    ("bloqueo-otro", "otras dependencias", ("osv-scanner",), "github.com/google/osv-scanner", True),
+]
+
+
+def cobertura(raiz):
+    """Lo que este proyecto necesita: [(que revisa, herramienta presente o None, instalacion, usa internet)]."""
+    todos = [(p, p.relative_to(raiz).as_posix()) for p in listar(raiz)]
+    movil = any(p.name in {"AndroidManifest.xml", "Info.plist", "Podfile"} for p, _ in todos)
+    res = []
+    for clase, que, sirven, instalar, red in NECESARIAS:
+        if clase == "bloqueo-otro":
+            hay = any(p.name in BLOQUEOS - {"package-lock.json"} for p, _ in todos)
+        else:
+            hay = clase == "todo" or (clase != "movil" or movil) and bool(aplica(clase, todos))
+        if hay:
+            res.append((que, next((s for s in sirven if herramienta(s, raiz)), None), instalar, red))
+    return res
+
+
+def anotar(hs):
+    """Marca la linea exacta en la pagina de GitHub."""
+    def e(t, prop=False):
+        t = str(t).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        return t.replace(":", "%3A").replace(",", "%2C") if prop else t
+    for h in hs:
+        print(f"::error file={e(h['archivo'], True)},line={max(1, h['linea'])},title={e('Praesidium ' + h['id'], True)}::{e(h['titulo'])}")
+
+
+ACCION = "srnovus/gh-praesidium"
+CHECKOUT = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0"
+
+
+def cmd_actions(raiz, a):
+    """Crea el workflow de GitHub Actions, con todo fijado a un commit exacto."""
+    destino = raiz / ".github" / "workflows" / "praesidium.yml"
+    marca = "# Creado por Praesidium"
+    if any(x.is_symlink() for x in (raiz / ".github", destino.parent, destino)):
+        sys.exit("No escribo sobre enlaces simbólicos")
+    if destino.exists() and not destino.read_text(encoding="utf-8", errors="replace").startswith(marca):
+        sys.exit("Ya existe .github/workflows/praesidium.yml y no lo creé yo. No lo toco")
+    if git(raiz, "rev-parse", "--show-toplevel") is None or Path(git(raiz, "rev-parse", "--show-toplevel").strip()).resolve() != raiz:
+        sys.exit("Córrelo en la carpeta principal de un proyecto con Git")
+    sha = ""
+    if (PROPIO / ".git").exists() and not git(PROPIO, "status", "--porcelain"):
+        sha = (git(PROPIO, "rev-parse", "HEAD") or "").strip()
+    if not sha:
+        with tempfile.TemporaryDirectory() as tmp:
+            sha = (git(Path(tmp), "ls-remote", f"https://github.com/{ACCION}", "HEAD") or "").split("\t")[0]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        sys.exit("No pude saber qué versión fijar. Revisa tu conexión e intenta de nuevo")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(f"""{marca}. Validación de seguridad sin IA. Para actualizarlo: {NOMBRE} actions
+name: Praesidium
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: praesidium-${{{{ github.ref }}}}
+  cancel-in-progress: true
+
+jobs:
+  validar:
+    name: Validación de seguridad
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: {CHECKOUT}
+        with:
+          fetch-depth: 0 # para revisar llaves en todo el historial
+          persist-credentials: false
+      - uses: {ACCION}@{sha} # v{VERSION}
+        with:
+          exigir: {a.exigir}
+          estricto: "{'true' if a.estricto else 'false'}"
+""", encoding="utf-8", newline="\n")
+    print("Listo: creé .github/workflows/praesidium.yml")
+    print("Súbelo y GitHub validará cada push y pull request, sin IA:")
+    print("  git add .github/workflows/praesidium.yml && git commit -m \"Agrega Praesidium\" && git push")
+    print("Si el repositorio es público, el resultado también se ve en público.")
+    return 0
+
+
+def cmd_validar(raiz, a):
+    """Ultimo paso antes de publicar. Sin IA: solo herramientas y un veredicto."""
+    red = not a.sin_red
+    print("Praesidium: validación final, sin IA. Puede tardar unos minutos.", flush=True)
+    if red:
+        print("Usa internet para revisar dependencias: envía nombres y versiones, no tu código (--sin-red lo evita).", flush=True)
+    datos = analizar(raiz, argparse.Namespace(todo=True, base=None, red=red, sarif=a.sarif))
+    hs = datos["hallazgos"]
+    tope = GRAVEDAD[a.exigir]
+    graves = [h for h in hs if GRAVEDAD[h["gravedad"]] <= tope]
+    huecos = [f"{que}: falta {ins.split(':')[-1].split('==')[0].split('@')[0]}" for que, hay, ins, _ in cobertura(raiz) if not hay]
+    if not red:
+        huecos += [f"{que}: necesita internet" for que, hay, _, usa in cobertura(raiz) if hay and usa]
+    huecos += [f"falló {x}" for x in datos["fallaron"]] + datos["avisos"]
+    print()
+    imprimir_grupos(graves, a.max)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        anotar(graves[:10])
+    print(f"\nRevisado: {datos['archivos']} archivos con {len(datos['revisado'])} revisiones | {contar(hs)}")
+    if huecos:
+        print("Quedó sin revisar:")
+        for x in huecos[:12]:
+            print(f"  - {x}")
+        if any(": falta " in x for x in huecos):
+            print(f"  Instala lo que falta con: {NOMBRE} preparar")
+    if graves:
+        print(f"\nRESULTADO: NO PASA. Hay {len(graves)} hallazgos de gravedad {a.exigir} o peor.")
+        print(f"Detalle: {NOMBRE} ver ID. Falsa alarma: {NOMBRE} ignorar ID --motivo \"...\"")
+        codigo = 1
+    elif huecos:
+        print("\nRESULTADO: INCOMPLETO. No encontré nada grave, pero faltó revisar lo de arriba.")
+        codigo = 2
+    else:
+        print("\nRESULTADO: PASA. Las herramientas no encontraron nada grave.")
+        codigo = 0
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(f"## Praesidium: {('PASA', 'NO PASA', 'INCOMPLETO')[codigo]}\n\n{datos['archivos']} archivos | {contar(hs)}\n\n")
+            f.writelines(f"- Sin revisar: {x.replace('<', '&lt;').replace('`', '')}\n" for x in huecos[:12])
+    print("Ninguna herramienta revisa permisos, login ni lógica del negocio: pruébalos con dos usuarios distintos.")
+    print("Reporte completo: .praesidium/reporte.md")
+    return codigo
+
+
+def cmd_preparar(raiz, a):
+    """Instala, con permiso, las herramientas que necesita este proyecto."""
+    faltan = [(q, ins) for q, hay, ins, _ in cobertura(raiz) if not hay]
+    if not faltan:
+        print(f"Todo listo para este proyecto. Corre: {NOMBRE} validar")
+        return 0
+    ordenes, manual = [], []
+    pipx, uv, npm = (herramienta(x, raiz) for x in ("pipx", "uv", "npm"))
+    for que, ins in faltan:
+        if "==" in ins and (pipx or uv):
+            ordenes.append((que, [pipx, "install", "--force", ins] if pipx else [uv, "tool", "install", "--force", ins]))
+        elif ins.startswith("npm:") and npm:
+            ordenes.append((que, [npm, "install", "-g", "--ignore-scripts", ins[4:]]))
+        else:
+            manual.append((que, ins))
+    if ordenes:
+        print("Voy a instalar en tu computadora:")
+        for que, o in ordenes:
+            print(f"  - {o[-1]} ({que})")
+    if manual:
+        print("Esto te toca a ti:")
+        for que, ins in manual:
+            print(f"  - {ins.removeprefix('npm:')} ({que})")
+        if any("==" in i for _, i in manual):
+            print("  Primero instala pipx. Arch: sudo pacman -S python-pipx. Debian o Ubuntu: sudo apt install pipx. Mac: brew install pipx")
+    if not ordenes:
+        return 1
+    if not a.si:
+        if not sys.stdin.isatty():
+            print("No instalé nada. Para aceptar: agrega --si")
+            return 1
+        if input("¿Continúo? (s/n) ").strip().lower() not in ("s", "si", "sí"):
+            print("No instalé nada")
+            return 1
+    malas = []
+    with tempfile.TemporaryDirectory() as tmp:  # fuera del proyecto, para no leer su configuracion
+        for _, o in ordenes:
+            print(f"Instalando {o[-1]}...", flush=True)
+            try:
+                bien = ejecutar(o, tmp, 900).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                bien = False
+            if not bien:
+                malas.append(o[-1])
+    if malas:
+        print("No se pudo instalar: " + ", ".join(malas))
+        return 1
+    print(f"Listo. Corre: {NOMBRE} validar")
     return 0
 
 
@@ -1004,6 +1227,16 @@ def main():
     s.add_parser("sbom", help="inventario de componentes (Trivy)")
     n = s.add_parser("instalar", help="agrega el skill a tus IA (Claude Code, Antigravity)")
     n.add_argument("--global", dest="todos", action="store_true", help="para todos tus proyectos")
+    w = s.add_parser("validar", help="último paso antes de publicar: corre todo y dice si pasa, sin IA")
+    w.add_argument("--sin-red", action="store_true", help="no usa internet")
+    w.add_argument("--exigir", choices=list(GRAVEDAD), default="alta", help="gravedad que no deja pasar (por defecto, alta)")
+    w.add_argument("--sarif", action="append", metavar="ARCHIVO", help="suma el reporte SARIF de otra herramienta")
+    w.add_argument("--max", type=int, default=20, help="tipos de hallazgo que imprime")
+    q = s.add_parser("preparar", help="instala las herramientas que necesita este proyecto")
+    q.add_argument("--si", action="store_true", help="acepta sin preguntar")
+    c = s.add_parser("actions", help="lo activa en GitHub Actions, para cada push y pull request")
+    c.add_argument("--exigir", choices=list(GRAVEDAD), default="alta", help="gravedad que no deja pasar")
+    c.add_argument("--estricto", action="store_true", help="también falla si algo quedó sin revisar")
     s.add_parser("commit", help="revisión rápida de lo que va a entrar al commit")
     u = s.add_parser("automatico", help="se ejecuta solo en cada git commit")
     u.add_argument("--quitar", action="store_true", help="lo desactiva")

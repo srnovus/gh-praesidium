@@ -88,6 +88,9 @@ Funciona solo, con 48 reglas propias por texto y 5 de flujo de datos. Si tienes 
 ## Comandos
 
 ```bash
+gh praesidium preparar                # instala lo que necesita tu proyecto
+gh praesidium validar                 # último paso: corre todo y dice si pasa
+gh praesidium actions                 # lo mismo, en GitHub Actions
 gh praesidium                         # igual que escanear
 gh praesidium automatico              # se ejecuta solo en cada commit
 gh praesidium escanear                # lo que cambió
@@ -102,7 +105,43 @@ gh praesidium herramientas            # escáneres instalados
 
 No gasta tokens si lo corres tú. Con `--fallar alta` termina con error si hay algo alto o crítico.
 
-## Que se ejecute solo
+## Validar antes de publicar, sin IA
+
+```bash
+gh praesidium preparar   # una sola vez
+gh praesidium validar    # antes de cada publicación
+```
+
+`preparar` mira tu proyecto, te enseña qué herramientas le faltan y las instala si aceptas. `validar` corre todo ya configurado y termina con un resultado:
+
+| Resultado | Qué significa | Código |
+|---|---|---|
+| **PASA** | Las herramientas no encontraron nada crítico ni alto | 0 |
+| **NO PASA** | Hay algo crítico o alto por corregir | 1 |
+| **INCOMPLETO** | No apareció nada grave, pero faltó revisar algo | 2 |
+
+No usa IA ni tokens. Sí usa internet para revisar dependencias; `--sin-red` lo evita, pero el resultado puede quedar incompleto. Pasar no garantiza que el software sea seguro: ninguna herramienta revisa permisos, login ni la lógica de tu negocio.
+
+## En GitHub Actions
+
+```bash
+gh praesidium actions
+```
+
+Crea `.github/workflows/praesidium.yml`. Al subirlo, GitHub instala las herramientas y valida cada push y pull request en sus servidores, sin IA. Si algo no pasa, marca la línea exacta.
+
+Para que sea **el último paso antes de publicar**, haz que tu trabajo de despliegue dependa de él, dentro del mismo workflow:
+
+```yaml
+  publicar:
+    needs: validar
+```
+
+- Todo queda fijado a un commit exacto y solo con permiso de lectura.
+- Si algo quedó sin revisar, avisa pero no falla. Para que falle: `gh praesidium actions --estricto`.
+- En un repositorio público, los resultados también son públicos.
+
+## Que se ejecute solo en tu computadora
 
 ```bash
 gh praesidium automatico
@@ -118,11 +157,11 @@ Actívalo una vez en cada proyecto. Desde ahí, Git corre una revisión rápida 
 
 ## Privacidad
 
-Sin `--red` no consulta nada en línea. Con `--red` envía nombres y versiones de dependencias, no tu código. Los secretos salen tapados. Los resultados quedan en `.praesidium/`, que Git ignora.
+`escanear` y `automatico` no consultan nada en línea, salvo que agregues `--red`. `validar` sí usa internet, y `--sin-red` lo apaga. En ambos casos se envían nombres y versiones de dependencias, no tu código. `preparar` descarga las herramientas que aceptes. Los secretos salen tapados. Los resultados quedan en `.praesidium/`, que Git ignora.
 
 ## Límites
 
-- Es la versión 0.4. Reduce riesgos, pero no reemplaza una auditoría ni garantiza que un software sea seguro.
+- Es la versión 0.5. Reduce riesgos, pero no reemplaza una auditoría ni garantiza que un software sea seguro.
 - JavaScript, Python y PHP tienen más cobertura. En los demás hay reglas básicas y guía.
 - Las reglas por texto pueden dar falsas alarmas o no ver fallas repartidas en varios archivos.
 - En `.praesidium/ignorar.json` y en la configuración de otros escáneres se pueden ocultar hallazgos. El resumen lo avisa.

@@ -431,6 +431,11 @@ class Pruebas(unittest.TestCase):
             self.assertFalse(Path(b, "vio").exists())
             correr(r, "preparar", "--si", path=ruta)
             self.assertIn("bandit==", Path(b, "vio").read_text())
+            # si falla con el Python del sistema, prueba con uno anterior
+            Path(b, "pipx").write_text('#!/bin/sh\ncase "$*" in *--python*) exit 0;; esac\nexit 1\n')
+            Path(b, "python3.13").write_text("#!/bin/sh\n"); Path(b, "python3.13").chmod(0o755)
+            s = correr(r, "preparar", "--si", path=ruta)
+            self.assertEqual(s.returncode, 0, s.stdout)
 
     def test_sin_comando(self):
         with crear(LIMPIO) as r:

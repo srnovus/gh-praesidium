@@ -1,0 +1,35 @@
+# Aparte de las pruebas de Linux: GitHub a veces no tiene Macs libres y eso marcaba error sin serlo.
+name: Pruebas en Mac
+
+on:
+  schedule:
+    - cron: "17 9 * * 1" # cada lunes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Pruebas en Mac
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Instalar herramientas
+        run: |
+          for p in betterleaks-cli==2.0.3 semgrep==1.190.0 bandit==1.9.4 ruff==0.17.8 njsscan==1.0.2 mobsfscan==1.2.0 flawfinder==2.0.20 \
+            shellcheck-py==0.12.0.1 hadolint-bin==2.15.1 checkov==3.4.15 zizmor==1.33.1 actionlint-py==1.7.12.25 picklescan==1.0.5 \
+            detect-secrets==1.5.0 skillspector==2.14.0 pip-audit==2.10.1; do
+            pipx install "$p" || pipx install --force --python python3.13 "$p" || echo "::warning::No se instaló $p"
+          done
+          npm install -g --ignore-scripts lockfile-lint@5.1.1
+      - name: Correr pruebas
+        env:
+          PRUEBAS_RED: "1"
+        run: python3 tests/probar.py -v

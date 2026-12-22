@@ -11,7 +11,7 @@ import urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 DONAR = "https://app.recurrente.com/s/srnovus/pagar"  # Solo sale en reporte.md, nunca en lo que lee la IA.
 AQUI = Path(__file__).resolve().parent
 PROPIO = AQUI.parent
@@ -997,10 +997,18 @@ def cmd_preparar(raiz, a):
     with tempfile.TemporaryDirectory() as tmp:  # fuera del proyecto, para no leer su configuracion
         for _, o in ordenes:
             print(f"Instalando {o[-1]}...", flush=True)
-            try:
-                bien = ejecutar(o, tmp, 900).returncode == 0
-            except (OSError, subprocess.TimeoutExpired):
-                bien = False
+            # Algunas herramientas no traen piezas listas para el Python mas nuevo: se intenta con uno anterior.
+            intentos = [o]
+            if "==" in o[-1]:
+                intentos += [[*o[:-1], "--python", v, o[-1]] for v in ("python3.13", "python3.12") if shutil.which(v)]
+            bien = False
+            for orden in intentos:
+                try:
+                    bien = ejecutar(orden, tmp, 900).returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                if bien:
+                    break
             if not bien:
                 malas.append(o[-1])
     if malas:

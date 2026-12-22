@@ -1,72 +1,82 @@
+<div align="center">
+
 # Praesidium
 
-Seguridad para software hecho con IA. Funciona con cualquier lenguaje y con las IA que leen el formato `SKILL.md`, como Claude Code y Antigravity.
+**Revisa la seguridad del software que creas con IA.**<br>
+Cualquier lenguaje, en español y gastando pocos tokens.
 
-**La idea:** los escáneres corren en tu computadora y la IA solo recibe un resumen corto. El detalle se pide hallazgo por hallazgo.
+[![Pruebas](https://github.com/srnovus/gh-praesidium/actions/workflows/pruebas.yml/badge.svg)](https://github.com/srnovus/gh-praesidium/actions/workflows/pruebas.yml)
+[![Licencia: AGPL v3](https://img.shields.io/badge/licencia-AGPL_v3-blue)](LICENSE)
+[![Invítame un café](https://img.shields.io/badge/inv%C3%ADtame-un_caf%C3%A9-orange)](https://app.recurrente.com/s/srnovus/pagar)
 
-**Es totalmente gratis.** Si te sirve, puedes [invitarme un café](https://app.recurrente.com/s/srnovus/pagar).
+Un proyecto de [Sushell](https://sushell.com)
 
-## Por qué nace
+</div>
 
-Hoy cualquiera puede crear un programa con ayuda de una IA. El problema es que la IA suele entregar algo que *funciona*, y que funcione no significa que sea seguro: llaves escritas en el código, bases de datos abiertas, usuarios que pueden ver datos de otros o paquetes que ni siquiera existen.
+---
 
-Las herramientas para encontrar esas fallas ya existen, pero son muchas, cada una responde a su manera, y darle todos esos reportes a una IA gasta los tokens que necesitas para programar.
+Praesidium junta 21 herramientas de seguridad en un solo comando. Corren en tu computadora o en GitHub, y te dicen qué corregir en una lista corta. **Es totalmente gratis.**
 
-Praesidium nace para juntarlas en un solo lugar: que sirva con cualquier lenguaje y cualquier IA, que hable en español claro y que gaste lo menos posible.
+## Empieza en un minuto
 
-## Qué significa
-
-*Praesidium* es una palabra en latín. En español significa **protección, defensa o guarnición**: el grupo que se queda cuidando un lugar. Eso hace con tu código. Se pronuncia "presidium".
-
-## Instalar
-
-Necesitas Python 3.9 o más nuevo.
-
-**Con GitHub CLI**
+Necesitas [GitHub CLI](https://cli.github.com) y Python 3.9 o más nuevo.
 
 ```bash
 gh extension install srnovus/gh-praesidium
-gh praesidium escanear
+gh praesidium preparar    # instala lo que necesita tu proyecto, si aceptas
+gh praesidium validar     # revisa todo y dice si pasa
 ```
 
-**Como comando normal**
+`preparar` usa [pipx](https://pipx.pypa.io). Si no lo tienes, te dice cómo instalarlo.
+
+Así se ve un resultado:
+
+```text
+P3f1a9c2 CRITICA src/pagos.js:14 Llave real de Stripe en el código
+P77b0e41 ALTA src/buscar.js:31 Consulta SQL armada con datos sueltos (+2 iguales)
+
+RESULTADO: NO PASA. Hay 4 hallazgos de gravedad alta o peor.
+```
+
+## Tres formas de usarlo
+
+### 1. Como último paso antes de publicar
+
+`gh praesidium validar` no usa IA ni tokens. Termina con uno de estos resultados:
+
+| Resultado | Qué significa | Código |
+|---|---|---|
+| **PASA** | Las herramientas no encontraron nada crítico ni alto | 0 |
+| **NO PASA** | Hay algo crítico o alto por corregir | 1 |
+| **INCOMPLETO** | No apareció nada grave, pero faltó revisar algo | 2 |
+
+### 2. En GitHub Actions
 
 ```bash
-pipx install git+https://github.com/srnovus/gh-praesidium
-praesidium escanear
+gh praesidium actions
 ```
 
-**Para que lo use tu IA** (Claude Code, Antigravity)
+Crea `.github/workflows/praesidium.yml`. Al subirlo, GitHub valida cada push y pull request en sus servidores, y marca la línea exacta de cada falla. Para que nada se publique sin pasar, agrega esto a tu trabajo de despliegue, dentro del mismo workflow:
+
+```yaml
+  publicar:
+    needs: validar
+```
+
+Si algo quedó sin revisar, avisa pero no falla. Para que falle, usa `gh praesidium actions --estricto`. En un repositorio público, los resultados también son públicos.
+
+### 3. Junto a tu IA
 
 ```bash
 gh praesidium instalar            # en este proyecto
 gh praesidium instalar --global   # en todos
 ```
 
-Abre una conversación nueva y pide: *revisa la seguridad de este proyecto*.
-
-## Cómo se ve
-
-```text
-PRAESIDIUM solo cambios, 4 archivos | 1 critica 3 alta 0 media 0 baja
-P3f1a9c2 CRITICA src/pagos.js:14 Llave real de Stripe en el código
-P77b0e41 ALTA src/buscar.js:31 Consulta SQL armada con datos sueltos (+2 iguales)
-SIN REVISAR: dependencias con fallas: necesita internet (--red); ...
-Detalle: gh praesidium ver ID
-```
-
-*Ejemplo ilustrativo.* La última parte es importante: siempre dice qué **no** se revisó.
-
-## Qué hace
-
-- **Diseñar:** riesgos y decisiones antes de programar.
-- **Construir:** 10 reglas mientras la IA escribe, y revisión de lo que cambió.
-- **Auditar:** escaneo completo y revisión guiada de permisos, login y lógica.
-- **Emergencia:** pasos si se filtró una llave o entraron al sistema.
+Funciona con las IA que leen el formato `SKILL.md`, como Claude Code y Antigravity. Abre una conversación nueva y pide: *revisa la seguridad de este proyecto*. La IA recibe solo un resumen y puede ayudarte a **diseñar** antes de programar, **construir** con reglas seguras, **auditar** lo que ya existe y actuar en una **emergencia**, como una llave filtrada.
 
 ## Qué revisa
 
-Funciona solo, con 48 reglas propias por texto y 5 de flujo de datos. Si tienes instaladas estas 21 herramientas, las usa y une sus resultados sin repetirlos:
+Trae 48 reglas propias por texto y 5 de flujo de datos, así que funciona aunque no instales nada más. Si tienes estas herramientas, las usa y une sus resultados sin repetirlos:
 
 | Área | Herramientas |
 |---|---|
@@ -85,111 +95,75 @@ Funciona solo, con 48 reglas propias por texto y 5 de flujo de datos. Si tienes 
 
 ¿Usas otra? Con `--sarif reporte.sarif` acepta cualquier herramienta que exporte ese formato, como CodeQL, gosec, Brakeman o Psalm.
 
-## Comandos
+<details>
+<summary><b>Todos los comandos</b></summary>
+
+<br>
+
+| Comando | Para qué |
+|---|---|
+| `gh praesidium` | Revisa lo que cambió |
+| `gh praesidium escanear --todo` | Revisa todo el proyecto |
+| `gh praesidium escanear --base main` | Compara tu rama contra `main` |
+| `gh praesidium escanear --todo --red` | Suma las revisiones que usan internet |
+| `gh praesidium ver ID` | Detalle de un hallazgo |
+| `gh praesidium verificar ID` | Confirma si un arreglo funcionó |
+| `gh praesidium ignorar ID --motivo "..."` | Oculta una falsa alarma |
+| `gh praesidium validar` | Corre todo y dice si pasa |
+| `gh praesidium preparar` | Instala lo que necesita tu proyecto |
+| `gh praesidium actions` | Lo activa en GitHub Actions |
+| `gh praesidium automatico` | Revisa cada `git commit` y detiene los que traigan algo crítico |
+| `gh praesidium instalar` | Lo agrega como skill a tu IA |
+| `gh praesidium herramientas` | Muestra qué herramientas tienes |
+| `gh praesidium sbom` | Inventario de componentes, con Trivy |
+
+¿Sin GitHub CLI? Instálalo como comando normal y escribe `praesidium` en vez de `gh praesidium`:
 
 ```bash
-gh praesidium preparar                # instala lo que necesita tu proyecto
-gh praesidium validar                 # último paso: corre todo y dice si pasa
-gh praesidium actions                 # lo mismo, en GitHub Actions
-gh praesidium                         # igual que escanear
-gh praesidium automatico              # se ejecuta solo en cada commit
-gh praesidium escanear                # lo que cambió
-gh praesidium escanear --base main    # tu rama contra main
-gh praesidium escanear --todo         # todo el proyecto
-gh praesidium escanear --todo --red   # con consultas a internet
-gh praesidium ver ID                  # detalle de un hallazgo
-gh praesidium verificar ID            # confirma el arreglo
-gh praesidium escanear --sarif x.sarif  # suma otra herramienta
-gh praesidium herramientas            # escáneres instalados
+pipx install git+https://github.com/srnovus/gh-praesidium
 ```
 
-No gasta tokens si lo corres tú. Con `--fallar alta` termina con error si hay algo alto o crítico.
+</details>
 
-## Validar antes de publicar, sin IA
+## Por qué nace
 
-```bash
-gh praesidium preparar   # una sola vez
-gh praesidium validar    # antes de cada publicación
-```
+Hoy cualquiera puede crear un programa con ayuda de una IA. El problema es que la IA suele entregar algo que *funciona*, y que funcione no significa que sea seguro: llaves escritas en el código, bases de datos abiertas, usuarios que pueden ver datos de otros o paquetes que ni siquiera existen.
 
-`preparar` mira tu proyecto, te enseña qué herramientas le faltan y las instala si aceptas. `validar` corre todo ya configurado y termina con un resultado:
+Las herramientas para encontrar esas fallas ya existen, pero son muchas, cada una responde a su manera, y darle todos esos reportes a una IA gasta los tokens que necesitas para programar.
 
-| Resultado | Qué significa | Código |
-|---|---|---|
-| **PASA** | Las herramientas no encontraron nada crítico ni alto | 0 |
-| **NO PASA** | Hay algo crítico o alto por corregir | 1 |
-| **INCOMPLETO** | No apareció nada grave, pero faltó revisar algo | 2 |
+Praesidium nace para juntarlas en un solo lugar: que sirva con cualquier lenguaje y cualquier IA, que hable en español claro y que gaste lo menos posible.
 
-No usa IA ni tokens. Sí usa internet para revisar dependencias; `--sin-red` lo evita, pero el resultado puede quedar incompleto. Pasar no garantiza que el software sea seguro: ninguna herramienta revisa permisos, login ni la lógica de tu negocio.
+## Qué significa
 
-## En GitHub Actions
-
-```bash
-gh praesidium actions
-```
-
-Crea `.github/workflows/praesidium.yml`. Al subirlo, GitHub instala las herramientas y valida cada push y pull request en sus servidores, sin IA. Si algo no pasa, marca la línea exacta.
-
-Para que sea **el último paso antes de publicar**, haz que tu trabajo de despliegue dependa de él, dentro del mismo workflow:
-
-```yaml
-  publicar:
-    needs: validar
-```
-
-- Todo queda fijado a un commit exacto y solo con permiso de lectura.
-- Si algo quedó sin revisar, avisa pero no falla. Para que falle: `gh praesidium actions --estricto`.
-- En un repositorio público, los resultados también son públicos.
-
-## Que se ejecute solo en tu computadora
-
-```bash
-gh praesidium automatico
-```
-
-Actívalo una vez en cada proyecto. Desde ahí, Git corre una revisión rápida antes de cada `commit`, sin importar si lo haces tú o tu IA, y sin gastar tokens.
-
-- Si hay algo **crítico**, como una llave en el código, detiene el commit.
-- Si es menos grave, avisa y lo deja pasar.
-- Usa solo las reglas propias, para no hacerte esperar. Corre `gh praesidium escanear --todo` antes de publicar.
-- Si ya tienes un hook o usas Husky, no lo toca: te dice qué línea agregar.
-- Para una emergencia, `git commit --no-verify` lo salta. Para quitarlo, `gh praesidium automatico --quitar`.
+*Praesidium* es una palabra en latín. En español significa **protección, defensa o guarnición**: el grupo que se queda cuidando un lugar. Eso hace con tu código.
 
 ## Privacidad
 
-`escanear` y `automatico` no consultan nada en línea, salvo que agregues `--red`. `validar` sí usa internet, y `--sin-red` lo apaga. En ambos casos se envían nombres y versiones de dependencias, no tu código. `preparar` descarga las herramientas que aceptes. Los secretos salen tapados. Los resultados quedan en `.praesidium/`, que Git ignora.
+- `escanear` y `automatico` no consultan internet, salvo que agregues `--red`.
+- `validar` sí lo usa, para revisar dependencias. Con `--sin-red` lo apagas, pero el resultado puede quedar incompleto.
+- Lo que se envía son nombres y versiones de tus dependencias, no tu código.
+- Las llaves que encuentra salen tapadas. Los resultados quedan en `.praesidium/`, que Git ignora.
 
 ## Límites
 
-- Es la versión 0.5. Reduce riesgos, pero no reemplaza una auditoría ni garantiza que un software sea seguro.
-- JavaScript, Python y PHP tienen más cobertura. En los demás hay reglas básicas y guía.
-- Las reglas por texto pueden dar falsas alarmas o no ver fallas repartidas en varios archivos.
-- En `.praesidium/ignorar.json` y en la configuración de otros escáneres se pueden ocultar hallazgos. El resumen lo avisa.
-- Todavía no prueba la app en funcionamiento (ZAP, Nmap).
-- La conexión con Gitleaks, OSV-Scanner y Trivy se probó con respuestas simuladas. Opengrep se probó con Semgrep. Las demás, con los programas reales en Linux.
-- Algunos revisores de skills, como SkillSpector, marcan Praesidium como riesgoso porque ejecuta otros programas y contiene los patrones de ataque que busca. No nos creas a ciegas: el código es corto y puedes leerlo.
+- Reduce riesgos, pero **no garantiza que tu software sea seguro** ni reemplaza una auditoría. Ninguna herramienta revisa bien permisos, login ni la lógica de tu negocio.
+- Puede dar falsas alarmas. Si ves una, [cuéntame](https://github.com/srnovus/gh-praesidium/issues).
+- JavaScript, Python y PHP tienen más cobertura. En los demás lenguajes hay reglas básicas y guías.
+- Con Composer y algunos otros gestores, instala OSV-Scanner a mano. Sin él, `validar` dará INCOMPLETO.
+- Se prueba en Linux con cada cambio. La versión 0.5 también pasó en macOS. En Windows no se ha probado.
+- Gitleaks, OSV-Scanner y Trivy se probaron con respuestas simuladas, y Opengrep con Semgrep. Las demás, con los programas reales.
+- Revisores de skills como SkillSpector lo marcan como riesgoso, porque ejecuta otros programas y contiene los patrones de ataque que busca. No me creas a ciegas: el código está aquí para leerlo.
 
-## Pruebas
+## Apoya el proyecto
 
-```bash
-python3 tests/probar.py                 # sin internet
-PRUEBAS_RED=1 python3 tests/probar.py   # incluye las que usan internet
-```
+Praesidium es totalmente gratis. Si te ayudó a encontrar una falla, puedes [invitarme un café](https://app.recurrente.com/s/srnovus/pagar), dejar una estrella o reportar una falsa alarma.
 
-Las pruebas de una herramienta que no tienes instalada se saltan.
-
-## Gratis hoy, y mañana
-
-Praesidium es totalmente gratis. Más adelante habrá una versión comercial con servicios adicionales para sostener el proyecto. Lo que ya se publicó con licencia AGPL seguirá disponible con esa licencia.
-
-## Apoyar el proyecto
-
-Si te ayudó a encontrar una falla, puedes [invitarme un café](https://app.recurrente.com/s/srnovus/pagar), dejar una estrella o reportar una falsa alarma.
+Más adelante habrá una versión comercial con servicios adicionales para sostener el proyecto. Lo que ya se publicó con licencia AGPL seguirá disponible con esa licencia.
 
 ## Licencia
 
 Copyright (C) 2026 Bryan Javier Ramos Caceres
 
-Praesidium es software libre bajo la [GNU AGPL v3](LICENSE) o cualquier versión posterior (`AGPL-3.0-or-later`). Puedes usarlo, estudiarlo, cambiarlo y compartirlo. Si distribuyes una versión modificada, o la ofreces como servicio por internet, debes dar su código con esta misma licencia. Se entrega sin garantía.
+Software libre bajo la [GNU AGPL v3](LICENSE) o cualquier versión posterior. Puedes usarlo, estudiarlo, cambiarlo y compartirlo. Si distribuyes una versión modificada, o la ofreces como servicio por internet, debes dar su código con esta misma licencia. Se entrega sin garantía.
 
-Analizar tu proyecto con Praesidium no cambia la licencia de tu código.
+Revisar tu proyecto con Praesidium no cambia la licencia de tu código. La licencia cubre el código, no los nombres ni los logos de Praesidium y Sushell.

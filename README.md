@@ -9,7 +9,7 @@ Cualquier lenguaje, en español y gastando pocos tokens.
 [![Licencia: AGPL v3](https://img.shields.io/badge/licencia-AGPL_v3-blue)](LICENSE)
 [![Invítame un café](https://img.shields.io/badge/inv%C3%ADtame-un_caf%C3%A9-orange)](https://app.recurrente.com/s/srnovus/pagar)
 
-Un proyecto de [Sushell](https://sushell.com)
+Hecho en la Tierra por Humanos
 
 </div>
 
@@ -166,4 +166,4 @@ Copyright (C) 2026 Bryan Javier Ramos Caceres
 
 Software libre bajo la [GNU AGPL v3](LICENSE) o cualquier versión posterior. Puedes usarlo, estudiarlo, cambiarlo y compartirlo. Si distribuyes una versión modificada, o la ofreces como servicio por internet, debes dar su código con esta misma licencia. Se entrega sin garantía.
 
-Revisar tu proyecto con Praesidium no cambia la licencia de tu código. La licencia cubre el código, no los nombres ni los logos de Praesidium y Sushell.
+Revisar tu proyecto con Praesidium no cambia la licencia de tu código. La licencia cubre el código, no el nombre Praesidium ni su logo.
